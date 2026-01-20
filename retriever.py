@@ -51,18 +51,42 @@ class AdvancedRetriever:
         )
         return multi_query_retriever.get_relevant_documents(query)
     
-    def compressed_retrieve(self, query: str, k: int = 10):
-        """
-        Pehle zyada docs retrieve karo, phir LLM se compress karke 
-        sirf relevant parts nikalo - best quality results
-        """
-        base_retriever = self.db.as_retriever(search_kwargs={"k": k})
-        compressor = LLMChainExtractor.from_llm(self.llm)
-        compression_retriever = ContextualCompressionRetriever(
-            base_compressor=compressor,
-            base_retriever=base_retriever
-        )
-        return compression_retriever.get_relevant_documents(query)
+   def compressed_retrieve(self, query: str, k: int = 10):
+    """
+    Over-retrieve documents and compress them using LLM
+    to return only the most relevant context.
+    """
+
+    # ---- Guard clause ----
+    if not query or not query.strip():
+        return []
+
+    query = query.strip()
+
+    # ---- Over-retrieval for better compression ----
+    fetch_k = max(k * 3, k)
+
+    base_retriever = self.db.as_retriever(
+        search_kwargs={"k": fetch_k}
+    )
+
+    compressor = LLMChainExtractor.from_llm(self.llm)
+
+    compression_retriever = ContextualCompressionRetriever(
+        base_compressor=compressor,
+        base_retriever=base_retriever
+    )
+
+    try:
+        docs = compression_retriever.get_relevant_documents(query)
+
+        # Keep downstream prompt stable
+        return docs[:k]
+
+    except Exception:
+        # Fallback to raw retrieval if compression fails
+        raw_docs = base_retriever.get_relevant_documents(query)
+        return raw_docs[:k]
     
     def hybrid_retrieve(self, query: str, k: int = 5, alpha: float = 0.5):
         """
